@@ -1,0 +1,115 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{url}
+
+\renewcommand{\abstractname}{Abstract}
+\addto\captionsspanish{\renewcommand{\figurename}{Figura}}
+
+\begin{document}
+
+\title{Adquisición y Análisis de Señales Analógicas por UART en Entorno Simulado con Proteus y Python}
+
+\author{
+\IEEEauthorblockN{Gabriel Ignacio Castro Bautista}
+\IEEEauthorblockA{\textit{Departamento de Ingeniería Eléctrica / Ingeniería Civil Electrónica}\\
+\textit{Universidad Católica del Norte}, Antofagasta, Chile\\
+Correo electrónico: gabriel.castro01@ucn.cl}
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents the design, implementation, and experimental verification of an analog sensor data acquisition and visualization pipeline using a simulated microcontroller over a serial UART link and modular Python software. Two analog channels---a potentiometer on \texttt{A0} and an LM35 temperature sensor on \texttt{A1}---were simulated in Proteus using an \texttt{Arduino UNO R3} running \texttt{arduino\_lectura\_sensores.ino} at $10.00\text{ Hz}$ ($\Delta t = 100\text{ ms}$) and bridged via a virtual serial port pair (\texttt{COM5}--\texttt{COM7}) to a Python acquisition script operating at 9600~baud (8N1). Across 231 valid frames and 0 invalid frames, the potentiometer channel spanned $0.00\text{ V}$ to $3.66\text{ V}$ (mean $3.05\text{ V}$, standard deviation $1.029\text{ V}$), while the LM35 channel ranged from $27.37\,^\circ\text{C}$ to $82.60\,^\circ\text{C}$ (mean $56.50\,^\circ\text{C}$, standard deviation $13.895\,^\circ\text{C}$). The modular architecture separates protocol validation, physical unit conversion, statistical summary, and plotting to support reproducible laboratory workflows.
+\end{abstract}
+
+\begin{IEEEkeywords}
+UART serial communication, analog-to-digital conversion, Proteus simulation, data acquisition, Python, LM35.
+\end{IEEEkeywords}
+
+\section{Introducción}
+En los sistemas embebidos orientados a instrumentación y monitoreo, la captura confiable de señales analógicas y su procesamiento computacional son etapas clave para validar sensores y acondicionamiento de señal. Simular el microcontrolador junto con la etapa de adquisición en PC permite depurar tramas serie y escalamientos físicos antes de trabajar sobre hardware definitivo.
+
+Este trabajo documenta el desarrollo del Laboratorio 6 / Tarea 2 en el directorio \texttt{lab6/}, integrando el firmware \texttt{arduino\_lectura\_sensores.ino} simulado en Proteus con bibliotecas y scripts en Python (\texttt{libs/} y \texttt{scripts/}) para registrar tramas UART, convertir cuentas del conversor analógico-digital (ADC) a unidades físicas, calcular estadísticos descriptivos y generar figuras técnicas.
+
+\section{Metodología y Arquitectura del Sistema}
+\subsection{Firmware, Simulación en Proteus y Enlace Serie Virtual}
+El firmware \texttt{arduino\_lectura\_sensores.ino} configura el puerto serie a $9600\text{ baudios}$ (\texttt{8N1}), emite el encabezado \texttt{\# t\_ms,A0,A1} al iniciar y muestrea periódicamente los canales \texttt{A0} y \texttt{A1} cada $100\text{ ms}$ ($10\text{ Hz}$) mediante \texttt{millis()}, enviando líneas en el formato \texttt{t\_ms,raw\_a0,raw\_a1}.
+
+En Proteus, el montaje incluye un \texttt{Arduino UNO R3} (\texttt{ARD1}), un potenciómetro \texttt{RV1} ($1\text{ k}\Omega$) en \texttt{A0}, un sensor LM35 (\texttt{U1}) en \texttt{A1}, un \texttt{Virtual Terminal} para inspección visual de tramas y un componente \texttt{COMPIM} (\texttt{P1}) enlazado mediante un par de puertos serie virtuales (\texttt{COM5} en Proteus y \texttt{COM7} en Python). En la simulación se observó el indicador \texttt{ERROR} en el bloque \texttt{COMPIM} pese a que la transmisión UART hacia \texttt{COM7} entregó tramas completas durante la captura.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\columnwidth]{esquema_proteus_uart.png}
+\caption{Montaje simulado en Proteus con \texttt{Arduino UNO R3}, potenciómetro \texttt{RV1} en \texttt{A0}, sensor LM35 en \texttt{A1}, \texttt{COMPIM} y \texttt{Virtual Terminal}.}
+\label{fig:proteus}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\columnwidth]{codigo_arduino_lectura.png}
+\caption{Fragmento del firmware \texttt{arduino\_lectura\_sensores.ino} con muestreo temporizado cada $100\text{ ms}$ y transmisión UART a $9600\text{ baudios}$.}
+\label{fig:firmware}
+\end{figure}
+
+\subsection{Organización del Código y Escalamiento Físico}
+El software de adquisición y análisis se organizó en módulos independientes:
+\begin{itemize}
+    \item \textbf{\texttt{libs/protocolo.py}:} detecta encabezados iniciados con \texttt{\#}, obtiene los canales activos y valida que cada línea tenga el número esperado de campos, enteros válidos, tiempo no negativo y lecturas dentro del rango del ADC de 10 bits ($0$ a $1023$).
+    \item \textbf{\texttt{libs/conversion.py}:} convierte cuentas ADC $n \in [0, 1023]$ a voltaje ($V_{\text{ref}} = 5.0\text{ V}$) y a temperatura en grados Celsius para el LM35 ($10\text{ mV}/^\circ\text{C}$).
+    \item \textbf{\texttt{scripts/adquisicion.py}:} lee el enlace serie con \texttt{pyserial}, contabiliza tramas válidas e inválidas, calcula la frecuencia de muestreo real desde la mediana de $\Delta t$ y guarda el archivo \texttt{datos/medicion\_proteus.csv}.
+    \item \textbf{\texttt{libs/graficos.py} y \texttt{scripts/graficar.py}:} imprimen estadísticas descriptivas y generan \texttt{figuras/medicion\_proteus\_sensores.png}.
+\end{itemize}
+
+Las ecuaciones de conversión implementadas son:
+\begin{equation}
+V(n) = n \cdot \frac{V_{\text{ref}}}{2^{10}-1} = n \cdot \frac{5.0}{1023}\text{ [V]}
+\end{equation}
+\begin{equation}
+T(n) = \frac{V(n)}{0.01\text{ V}/^\circ\text{C}}\text{ [}^\circ\text{C]}
+\end{equation}
+De estas expresiones resultan las resoluciones teóricas por cuenta: $\Delta V = 4.888\text{ mV/cuenta}$ en \texttt{A0} y $\Delta T = 0.4888\,^\circ\text{C/cuenta}$ en \texttt{A1}.
+
+\section{Resultados Experimentales}
+Durante la adquisición de $65\text{ s}$ sobre \texttt{COM7} a $9600\text{ baudios}$, se variaron manualmente el potenciómetro y el sensor LM35 en Proteus para generar cambios dinámicos en ambos canales. Se registraron $231$ muestras válidas y $0$ tramas inválidas, con una mediana de $\Delta t = 100.00\text{ ms}$ y una frecuencia de muestreo real de $f_s = 10.00\text{ Hz}$.
+
+\begin{table}[htbp]
+\caption{Resumen Estadístico de la Captura (\texttt{medicion\_proteus.csv})}
+\label{tab:estadisticos}
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Canal} & \textbf{Mín.} & \textbf{Máx.} & \textbf{Media} & \textbf{Desv. Est.} \\
+\midrule
+\texttt{Pot\_V} [V] & $0.00$ & $3.66$ & $3.05$ & $1.029$ \\
+\texttt{T\_C} [$^\circ\text{C}$] & $27.37$ & $82.60$ & $56.50$ & $13.895$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+En la Fig.~\ref{fig:sensores}, \texttt{Pot\_V} inicia cerca de $2.50\text{ V}$, sube hasta $3.66\text{ V}$ y luego cae de forma continua hasta $0.00\text{ V}$. En tanto, \texttt{T\_C} parte en $27.37\,^\circ\text{C}$, asciende a una meseta cercana a $44.5\,^\circ\text{C}$, alcanza un máximo de $82.60\,^\circ\text{C}$ y continúa con escalones intermedios hasta $67.45\,^\circ\text{C}$ en la última fila registrada.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{medicion_proteus_sensores.png}
+\caption{Evolución temporal de voltaje del potenciómetro (\texttt{A0}) y temperatura del sensor LM35 (\texttt{A1}) capturadas desde Proteus y graficadas en Python.}
+\label{fig:sensores}
+\end{figure*}
+
+\section{Discusión y Conclusiones}
+La obtención de $231$ muestras válidas sin tramas inválidas y la coincidencia entre $\Delta t = 100.00\text{ ms}$ ($f_s = 10.00\text{ Hz}$) y el período configurado en el firmware validan el protocolo de comunicación y el procesamiento en Python. Sin embargo, el estado \texttt{ERROR} visible en \texttt{COMPIM} durante la simulación indica que la configuración del puerto virtual o de líneas de control del componente merece revisión en futuras pruebas.
+
+Como limitación principal, el estudio se realizó en simulación con manipulación manual de las entradas, por lo que una implementación física requerirá evaluar ruido eléctrico, latencia real y desempeño bajo mayor tasa de muestreo o carga.
+
+\begin{thebibliography}{00}
+\bibitem{ieee_std} IEEE Standards Association, \textit{IEEE Reference Guide}, IEEE, 2023.
+\bibitem{atmega328p} Microchip Technology Inc., \textit{ATmega328P 8-bit AVR Microcontroller with 32K Bytes In-System Programmable Flash Datasheet}.
+\bibitem{lm35} Texas Instruments, \textit{LM35 Precision Centigrade Temperature Sensors Datasheet}.
+\end{thebibliography}
+
+\end{document}
